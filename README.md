@@ -25,7 +25,7 @@ For frontend development with Vite’s proxy, run `npm run dev` and open `http:/
 
 Items support names, optional part numbers, total quantity received by the lab, currently available quantity, organization, type, tags, descriptions, update notes, images, soft deletion, and transaction history. Each unit's repairment record stores that unit's owner. Delivering an item sets its available quantity to zero.
 
-For stored items, warehouse is required while section and pack are optional. For delivered items, `delivered_to` is required. Part number and other metadata are optional. Images accept JPEG, PNG, and WebP files, with a maximum of 10 images and 5 MB per image.
+New items require a warehouse unless they are under repair, in which case their location is set to the lab. Section and pack are optional. Existing items without a warehouse can still be edited. Delivery is recorded per repairment, with `delivered_to` required for delivered repairments. Part number and other metadata are optional. Images accept JPEG, PNG, and WebP files, with a maximum of 10 images and 5 MB per image.
 
 Each item unit has a status record. Stored units that are functional and have never been repaired use the `golden` boolean; these are excluded from repairment counts and shown in a separate golden-unit count. Repairment records use `repairing`, `awaiting_spare_part`, or `unrepairable`, with `repaired` tracked by its own boolean. Under-repair items remain stored in the lab. Delivering an individual unit reduces the parent item's available quantity by one.
 
@@ -41,7 +41,7 @@ Run `npm run migrate:delivered-repairments-to-repaired` when preparing existing 
 
 ## Repairment features
 
-Unit records belong to an item and require a status: `repairing`, `awaiting_spare_part`, `unrepairable`, or `delivered`. Whether a unit has been repaired and whether it is golden are tracked separately by the `repaired` and `golden` booleans. Golden means functional with no repairment history. Serial number, field-test dates, repairers, spare parts, prices, and update notes are optional. Non-golden unit records have dedicated details, edit, and soft-delete flows.
+Unit records belong to an item and require a status: `repairing`, `awaiting_spare_part`, `unrepairable`, or `delivered`. Whether a unit has been repaired and whether it is golden are tracked separately by the `repaired` and `golden` booleans. Golden means functional with no repairment history. Serial number, field-test dates, repairers, spare parts, prices, and update notes are optional. Non-golden unit records have dedicated details, edit, and soft-delete flows. Set the External field test flag when a unit is being tested outside the lab and clear it manually when testing ends. Inventory search can show items with a flagged unit, and the item detail page can filter its repairments by the same flag.
 
 ## Frontend routes
 

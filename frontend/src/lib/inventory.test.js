@@ -27,7 +27,7 @@ describe('inventory filtering and display helpers', () => {
 
   it('derives stable display values and filter options', () => {
     expect(formatLocation(items[0])).toBe('W1 / S2 / P3');
-    expect(formatLocation(items[1])).toBe('Assembly');
+    expect(formatLocation(items[1])).toBe('—');
     expect(primaryImage(items[0])).toBe('http://localhost:3000/uploads/a.webp');
     expect(primaryImage(items[1])).toBe('');
     expect(uniqueFilterOptions(items)).toEqual({

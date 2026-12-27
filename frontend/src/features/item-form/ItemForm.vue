@@ -35,15 +35,8 @@ queueMicrotask(() => {
     ready.value = true;
 });
 
-function setStored(value) {
-    form.stored = value;
-    if (value) form.delivered_to = "";
-    else form.available_quantity = 0;
-}
-
 function setUnderRepair() {
     form.under_repairment = true;
-    form.stored = true;
     form.location = { warehouse: "lab", section: "", pack: "" };
     const unitCount = Math.max(0, Number(form.total_quantity || 1) - goldenCount());
     while (form.repairments.length < unitCount)
@@ -71,7 +64,6 @@ function syncUnderRepairUnits() {
 }
 function setStoredStatus() {
     form.under_repairment = false;
-    form.stored = true;
 }
 function setQuantity(value) {
     form.total_quantity = Math.max(1, Number(value) || 1);
@@ -99,6 +91,7 @@ function submit() {
         files.value,
         retainedImageCount.value,
         props.creationMode,
+        props.creationMode || Boolean(props.initialItem.location?.warehouse),
     );
     if (Object.keys(errors.value).length) return;
     const submittedForm = itemToForm(form);
@@ -124,7 +117,6 @@ function submit() {
         />
 
         <section class="form-section">
-            <span class="eyebrow">01 · Identity</span>
             <h2>What is this board?</h2>
             <div class="field-grid">
                 <label class="field"
@@ -155,11 +147,10 @@ function submit() {
         </section>
 
         <section class="form-section">
-            <span class="eyebrow">02 · State</span>
             <h2>Where is it now?</h2>
             <div
                 class="segmented"
-                :class="{ 'segmented--three': creationMode }"
+                v-if="creationMode || initialItem.under_repairment"
                 role="radiogroup"
                 aria-label="Inventory status"
             >
@@ -168,24 +159,12 @@ function submit() {
                         type="radio"
                         name="state"
                         value="stored"
-                        :checked="form.stored && !form.under_repairment"
+                        :checked="!form.under_repairment"
                         @change="
                             setStoredStatus();
                         "
                     /><span>Stored</span></label
                 >
-                <label>
-                    <input
-                        type="radio"
-                        name="state"
-                        value="delivered"
-                        :checked="!form.stored"
-                        @change="
-                            form.under_repairment = false;
-                            setStored(false);
-                        "
-                    /><span>Delivered</span>
-                </label>
                 <label v-if="creationMode">
                     <input
                         type="radio"
@@ -204,7 +183,7 @@ function submit() {
                     repair.</span
                 >
             </div>
-            <div v-else-if="form.stored" class="field-grid field-grid--three">
+            <div v-else class="field-grid field-grid--three">
                 <label class="field"
                     ><span>Warehouse *</span
                     ><AutocompleteField v-model="form.location.warehouse" name="warehouse" placeholder="Main warehouse" :suggestions="suggestions.warehouse || []"
@@ -226,19 +205,6 @@ function submit() {
                         >{{ errors["location.pack"] }}</small
                     ></label
                 >
-            </div>
-            <div v-else class="field-grid">
-                <label class="field"
-                    ><span>Delivered to *</span
-                    ><AutocompleteField v-model="form.delivered_to" name="delivered_to" placeholder="Assembly team" :suggestions="suggestions.delivered_to || []"
-                    /><small v-if="errors.delivered_to">{{
-                        errors.delivered_to
-                    }}</small></label
-                >
-                <label class="field"
-                    ><span>Delivered by</span
-                    ><AutocompleteField v-model="form.delivered_by" name="delivered_by" placeholder="Karim" :suggestions="suggestions.delivered_by || []"
-                /></label>
             </div>
             <div class="field-grid">
                 <label class="field"
@@ -289,7 +255,6 @@ function submit() {
         </section>
 
         <section class="form-section">
-            <span class="eyebrow">03 · Classification</span>
             <h2>Make it easy to find.</h2>
             <label class="field"><span>Organization</span><AutocompleteField v-model="form.organization" name="organization" placeholder="Electronics lab" :suggestions="suggestions.organization || []" /></label>
             <label class="field"
@@ -334,7 +299,7 @@ function submit() {
             @change="onImagesChange"
         />
 
-        <template v-for="field in ['name', 'part_num', 'warehouse', 'section', 'pack', 'delivered_to', 'delivered_by', 'organization']" :key="field">
+        <template v-for="field in ['name', 'part_num', 'warehouse', 'section', 'pack', 'organization']" :key="field">
             <datalist :id="`item-${field.replaceAll('_', '-')}-options`"><option v-for="value in suggestions[field] || []" :key="value" :value="value" :label="value">{{ value }}</option></datalist>
         </template>
 

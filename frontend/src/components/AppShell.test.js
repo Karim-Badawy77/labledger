@@ -78,9 +78,25 @@ describe('AppShell brand', () => {
     const logo = wrapper.get('.brand-mark img');
 
     expect(logo.attributes()).toMatchObject({
-      src: '/assets/PCB Logo2.png',
-      alt: 'PCB LAB logo',
+      src: '/assets/PCB Logo1.png',
+      alt: '',
     });
     expect(wrapper.get('.brand-mark').text()).toBe('');
   });
+});
+
+it('applies and persists each theme choice', async () => {
+  const wrapper = mount(AppShell, { global: { stubs: { RouterLink: true, RouterView: true } } });
+
+  try {
+    for (const theme of ['dark', 'light', 'system']) {
+      await wrapper.get('.theme-control select').setValue(theme);
+      expect(document.documentElement.dataset.theme).toBe(theme);
+      expect(localStorage.getItem('labledger-theme')).toBe(theme);
+    }
+  } finally {
+    wrapper.unmount();
+    delete document.documentElement.dataset.theme;
+    localStorage.removeItem('labledger-theme');
+  }
 });

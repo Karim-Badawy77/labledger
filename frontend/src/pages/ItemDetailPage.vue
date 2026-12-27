@@ -18,6 +18,7 @@ const item = ref(null);
 const repairments = ref([]);
 const repairmentStatusFilter = ref("all");
 const repairmentFlagFilter = ref("all");
+const externalFieldTestOnly = ref(false);
 const repairmentCount = computed(
     () => repairments.value.filter((row) => !row.golden).length,
 );
@@ -25,6 +26,7 @@ const goldenCount = computed(
     () => repairments.value.filter((row) => row.golden).length,
 );
 const filteredRepairments = computed(() => repairments.value
+    .filter((row) => !externalFieldTestOnly.value || row.external_field_test)
     .filter((row) => repairmentStatusFilter.value === "all" || row.status === repairmentStatusFilter.value)
     .filter((row) => repairmentFlagFilter.value === "all"
         || (repairmentFlagFilter.value === "repaired" && row.repaired)
@@ -174,7 +176,7 @@ onBeforeRouteLeave(
                 </div>
                 <div class="detail-status">
                     <StatusBadge
-                        :stored="item.stored"
+                        :stored="Boolean(item.location?.warehouse)"
                         :under-repairment="item.under_repairment"
                     /><span>⌖ {{ formatLocation(item) }}</span>
                 </div>
@@ -208,30 +210,12 @@ onBeforeRouteLeave(
                             </dd>
                         </div>
                         <div>
-                            <dt>Delivered units</dt>
+                            <dt>Unavailable units</dt>
                             <dd>{{ (item.total_quantity ?? 1) - (item.available_quantity ?? item.total_quantity ?? 1) }}</dd>
                         </div>
                         <div>
-                            <dt>Status</dt>
-                            <dd>
-                                {{
-                                    item.under_repairment
-                                        ? "Repairing"
-                                        : item.stored
-                                          ? "Stored"
-                                          : "Delivered"
-                                }}
-                            </dd>
-                        </div>
-                        <div>
-                            <dt>
-                                {{ item.stored ? "Location" : "Delivered to" }}
-                            </dt>
+                            <dt>Location</dt>
                             <dd>{{ formatLocation(item) }}</dd>
-                        </div>
-                        <div v-if="item.delivered_by">
-                            <dt>Delivered by</dt>
-                            <dd>{{ item.delivered_by }}</dd>
                         </div>
                         <div>
                             <dt>Modified</dt>
@@ -305,6 +289,7 @@ onBeforeRouteLeave(
                         <option value="repaired">Repaired</option>
                         <option value="golden">Golden</option>
                     </select></label>
+                    <label class="checkbox-field"><input v-model="externalFieldTestOnly" type="checkbox">External field test</label>
                 </div>
                 <div v-if="repairments.length" class="repairment-grid">
                     <RepairmentCard

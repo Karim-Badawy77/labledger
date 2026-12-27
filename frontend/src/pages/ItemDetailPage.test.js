@@ -57,7 +57,7 @@ describe('ItemDetailPage', () => {
 
     expect(wrapper.text()).toContain('Motor Controller');
     expect(wrapper.text()).toContain('W1 / S2 / P3');
-    expect(wrapper.text()).toContain('Delivered units');
+    expect(wrapper.text()).toContain('Unavailable units');
     expect(wrapper.get('.gallery-main img').attributes('src')).toBe('/uploads/front.webp');
     expect(wrapper.text()).toContain('Added to inventory');
 

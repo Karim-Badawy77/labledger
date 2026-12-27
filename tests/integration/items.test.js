@@ -11,18 +11,18 @@ afterEach(clearTestDatabase);
 after(disconnectTestDatabase);
 
 const app = createApp();
-const storedPayload = { name: 'Service item', part_num: 'S-1', stored: true,
+const storedPayload = { name: 'Service item', part_num: 'S-1',
   location: { warehouse: 'W1', section: 'S1', pack: 'P1' } };
 
 async function createStoredItem() {
   return request(app).post('/api/items')
-    .field('name', 'Controller').field('part_num', 'C-1').field('stored', 'true')
+    .field('name', 'Controller').field('part_num', 'C-1')
     .field('location', JSON.stringify({ warehouse: 'W', section: 'S', pack: 'P' }));
 }
 
 test('creates an item with multiple optional images and returns history', async () => {
   const response = await request(app).post('/api/items')
-    .field('name', 'Controller').field('part_num', 'C-1').field('stored', 'true')
+    .field('name', 'Controller').field('part_num', 'C-1')
     .field('location', JSON.stringify({ warehouse: 'W', section: 'S', pack: 'P' }))
     .attach('images', Buffer.from('front'), { filename: 'front.png', contentType: 'image/png' })
     .attach('images', Buffer.from('back'), { filename: 'back.png', contentType: 'image/png' });
@@ -32,12 +32,15 @@ test('creates an item with multiple optional images and returns history', async 
   expect(detail.body.data.history).toHaveLength(1);
 });
 
-test('lists, updates delivery state, and soft deletes', async () => {
+test('lists, ignores obsolete delivery fields on updates, and soft deletes', async () => {
   const created = await createStoredItem();
   const id = created.body.data._id;
   expect((await request(app).get('/api/items')).body.data.total).toBe(1);
-  const delivered = await request(app).patch(`/api/items/${id}`).send({ stored: false, delivered_to: 'Lab' });
-  expect(delivered.body.data).toMatchObject({ stored: false, delivered_to: 'Lab' });
+  const updated = await request(app).patch(`/api/items/${id}`).send({ stored: false, delivered_to: 'Lab', description: 'Updated' });
+  expect(updated.status).toBe(200);
+  expect(updated.body.data).toMatchObject({ description: 'Updated', available_quantity: 1, location: { warehouse: 'W' } });
+  expect(updated.body.data).not.toHaveProperty('stored');
+  expect(updated.body.data).not.toHaveProperty('delivered_to');
   expect((await request(app).delete(`/api/items/${id}`)).status).toBe(200);
   expect((await request(app).get('/api/items')).body.data.total).toBe(0);
   expect((await request(app).get('/api/items?includeDeleted=true')).body.data.total).toBe(1);
@@ -53,14 +56,14 @@ test('item update notes are persisted', async () => {
 });
 
 test('returns validation errors in stable envelope', async () => {
-  const response = await request(app).post('/api/items').send({ name: 'Bad', stored: false });
+  const response = await request(app).post('/api/items').send({ name: 'Bad' });
   expect(response.status).toBe(400);
   expect(response.body).toMatchObject({ success: false });
 });
 
 test('soft deletes one image and keeps it out of public item detail', async () => {
   const created = await request(app).post('/api/items')
-    .field('name', 'Controller').field('part_num', 'C-1').field('stored', 'false').field('delivered_to', 'Lab')
+    .field('name', 'Controller').field('part_num', 'C-1').field('location', JSON.stringify({ warehouse: 'W' }))
     .attach('images', Buffer.from('one'), { filename: 'one.png', contentType: 'image/png' })
     .attach('images', Buffer.from('two'), { filename: 'two.png', contentType: 'image/png' });
   const removeId = created.body.data.images[0]._id;
@@ -73,13 +76,13 @@ test('soft deletes one image and keeps it out of public item detail', async () =
   expect(deletedImage.body.data.images.find((image) => image._id === removeId)).toMatchObject({ deleted: true });
 });
 
-test('adding units increments total and available quantities for delivered items', async () => {
+test('adding units increments total and available quantities for unavailable items', async () => {
   const created = await request(app).post('/api/items').send({
-    name: 'Delivered controller', stored: false, delivered_to: 'Assembly', total_quantity: 3, available_quantity: 0,
+    name: 'Unavailable controller', location: { warehouse: 'W' }, total_quantity: 3, available_quantity: 0,
   });
   const response = await request(app).post(`/api/items/${created.body.data._id}/units`).send({ quantity: 2 });
   expect(response.status).toBe(200);
-  expect(response.body.data).toMatchObject({ total_quantity: 5, available_quantity: 2, stored: false });
+  expect(response.body.data).toMatchObject({ total_quantity: 5, available_quantity: 2 });
   expect(await History.exists({ item_id: created.body.data._id, 'fields.field_name': 'available_quantity' })).toBeTruthy();
 });
 
@@ -91,7 +94,7 @@ test('rejects invalid added unit quantities', async () => {
 
 test('persists the chosen image order', async () => {
   const created = await request(app).post('/api/items')
-    .field('name', 'Controller').field('part_num', 'C-1').field('stored', 'false').field('delivered_to', 'Lab')
+    .field('name', 'Controller').field('part_num', 'C-1').field('location', JSON.stringify({ warehouse: 'W' }))
     .attach('images', Buffer.from('one'), { filename: 'one.png', contentType: 'image/png' })
     .attach('images', Buffer.from('two'), { filename: 'two.png', contentType: 'image/png' });
   const ids = created.body.data.images.map((image) => image._id).reverse();
@@ -103,7 +106,7 @@ test('persists the chosen image order', async () => {
 
 test('rejects unsupported image types', async () => {
   const response = await request(app).post('/api/items')
-    .field('name', 'Controller').field('part_num', 'C-1').field('stored', 'false').field('delivered_to', 'Lab')
+    .field('name', 'Controller').field('part_num', 'C-1').field('location', JSON.stringify({ warehouse: 'W' }))
     .attach('images', Buffer.from('text'), { filename: 'notes.txt', contentType: 'text/plain' });
   expect(response.status).toBe(400);
   expect(response.body.success).toBe(false);

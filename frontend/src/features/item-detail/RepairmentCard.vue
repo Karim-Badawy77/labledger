@@ -19,6 +19,7 @@ function statusLabel(status) {
                 <span aria-hidden="true">•</span> Unit</span
             >
             <h3>{{ repairment.serial_num || "Unit without serial number" }}</h3>
+            <small v-if="repairment.external_field_test" class="status-badge status-badge--external-field-test">External field test</small>
             <small v-if="repairment.owner" class="repairment-card__owner">Owner: {{ repairment.owner }}</small>
         </div>
         <span
@@ -30,6 +31,7 @@ function statusLabel(status) {
         >
         <span v-if="repairment.repaired" class="status-badge status-badge--repaired" data-testid="repaired-badge">Repaired</span>
         <span v-if="repairment.golden" class="status-badge status-badge--golden" data-testid="golden-badge">Golden</span>
+        <span v-if="repairment.closure_document" class="status-badge status-badge--repaired" data-testid="closure-document-badge">Closure documented</span>
         <span class="repairment-card__arrow" aria-hidden="true">↗</span>
     </RouterLink>
 </template>

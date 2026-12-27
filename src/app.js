@@ -13,6 +13,7 @@ function createApp() {
   app.use(express.json());
   app.use('/uploads', express.static(path.resolve('uploads')));
   app.get('/api/health', (req, res) => res.json({ success: true, data: { status: 'ok' } }));
+  app.use('/api/history', require('./routes/history.routes'));
   app.use('/api/items', itemRoutes);
   app.use('/api/repairments', repairmentRoutes);
 

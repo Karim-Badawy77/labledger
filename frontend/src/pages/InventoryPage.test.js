@@ -2,9 +2,9 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import InventoryPage from './InventoryPage.vue';
-import { fetchAllItems } from '@/lib/api';
+import { fetchItems } from '@/lib/api';
 
-vi.mock('@/lib/api', () => ({ fetchAllItems: vi.fn() }));
+vi.mock('@/lib/api', () => ({ fetchItems: vi.fn() }));
 
 function testRouter() {
   return createRouter({
@@ -35,15 +35,39 @@ const items = [
 describe('InventoryPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    fetchItems.mockResolvedValue({ items, total: items.length, page: 1, limit: 15 });
     localStorage.removeItem('inventory-view');
   });
 
-  it('switches between grid and list views and remembers the selection', async () => {
-    fetchAllItems.mockResolvedValue(items);
+  it('filters inventory to items with an external field test', async () => {
+    fetchItems.mockResolvedValue({ items: items.map((item) => ({
+      ...item, has_external_field_test: item._id === '3'
+    })), total: items.length, page: 1, limit: 15 });
     const router = testRouter();
     await router.push('/items');
     await router.isReady();
     const wrapper = mount(InventoryPage, { global: { plugins: [router] } });
+    await flushPromises();
+    await wrapper.get('form.inventory-search').trigger('submit');
+    await flushPromises();
+
+    await wrapper.findAll('button').find((button) => button.text().startsWith('Filters')).trigger('click');
+    await wrapper.get('input[type="checkbox"]').setValue(true);
+    expect(wrapper.text()).toContain('Repair Board');
+    expect(wrapper.text()).not.toContain('Motor Controller');
+
+    await wrapper.findAll('button').find((button) => button.text() === 'Clear all').trigger('click');
+    expect(wrapper.text()).toContain('Motor Controller');
+  });
+
+  it('switches between grid and list views and remembers the selection', async () => {
+    fetchItems.mockResolvedValue({ items, total: items.length, page: 1, limit: 15 });
+    const router = testRouter();
+    await router.push('/items');
+    await router.isReady();
+    const wrapper = mount(InventoryPage, { global: { plugins: [router] } });
+    await flushPromises();
+    await wrapper.get('form.inventory-search').trigger('submit');
     await flushPromises();
 
     const inventory = wrapper.get('[data-testid="inventory-items"]');
@@ -60,11 +84,13 @@ describe('InventoryPage', () => {
 
   it('restores the saved list view', async () => {
     localStorage.setItem('inventory-view', 'list');
-    fetchAllItems.mockResolvedValue(items);
+    fetchItems.mockResolvedValue({ items, total: items.length, page: 1, limit: 15 });
     const router = testRouter();
     await router.push('/items');
     await router.isReady();
     const wrapper = mount(InventoryPage, { global: { plugins: [router] } });
+    await flushPromises();
+    await wrapper.get('form.inventory-search').trigger('submit');
     await flushPromises();
 
     expect(wrapper.get('[data-testid="inventory-items"]').classes()).toContain('inventory-list');
@@ -72,11 +98,13 @@ describe('InventoryPage', () => {
   });
 
   it('shows compact inventory rows with status and quantity in list view', async () => {
-    fetchAllItems.mockResolvedValue(items);
+    fetchItems.mockResolvedValue({ items, total: items.length, page: 1, limit: 15 });
     const router = testRouter();
     await router.push('/items');
     await router.isReady();
     const wrapper = mount(InventoryPage, { global: { plugins: [router] } });
+    await flushPromises();
+    await wrapper.get('form.inventory-search').trigger('submit');
     await flushPromises();
     await wrapper.get('[data-view="list"]').trigger('click');
 
@@ -90,15 +118,24 @@ describe('InventoryPage', () => {
   });
 
   it('loads inventory and combines search with status filtering', async () => {
-    fetchAllItems.mockResolvedValue(items);
+    fetchItems
+      .mockResolvedValueOnce({ items: [items[0]], total: 16, page: 1, limit: 15 })
+      .mockResolvedValueOnce({ items: [items[1]], total: 1, page: 1, limit: 15 });
     const router = testRouter();
     await router.push('/items');
     await router.isReady();
     const wrapper = mount(InventoryPage, { global: { plugins: [router] } });
     await flushPromises();
+    expect(fetchItems).not.toHaveBeenCalled();
+    await wrapper.get('form.inventory-search').trigger('submit');
+    await flushPromises();
 
     expect(wrapper.text()).toContain('Motor Controller');
     await wrapper.get('[aria-label="Search inventory"]').setValue('sensor');
+    expect(fetchItems).toHaveBeenCalledTimes(1);
+    await wrapper.get('form.inventory-search').trigger('submit');
+    await flushPromises();
+    expect(fetchItems).toHaveBeenLastCalledWith({ page: 1, limit: 15, query: 'sensor' });
     expect(wrapper.text()).not.toContain('Motor Controller');
     expect(wrapper.text()).toContain('Sensor Board');
     await wrapper.get('[data-status="stored"]').trigger('click');
@@ -106,11 +143,13 @@ describe('InventoryPage', () => {
   });
 
   it('filters inventory items under repairment', async () => {
-    fetchAllItems.mockResolvedValue(items);
+    fetchItems.mockResolvedValue({ items, total: items.length, page: 1, limit: 15 });
     const router = testRouter();
     await router.push('/items');
     await router.isReady();
     const wrapper = mount(InventoryPage, { global: { plugins: [router] } });
+    await flushPromises();
+    await wrapper.get('form.inventory-search').trigger('submit');
     await flushPromises();
 
     await wrapper.get('[data-status="repairing"]').trigger('click');
@@ -121,15 +160,17 @@ describe('InventoryPage', () => {
   });
 
   it('shows a retry action after a loading failure', async () => {
-    fetchAllItems.mockRejectedValueOnce(new Error('Inventory unavailable')).mockResolvedValueOnce(items);
+    fetchItems.mockRejectedValueOnce(new Error('Inventory unavailable')).mockResolvedValueOnce({ items, total: items.length });
     const router = testRouter();
     const wrapper = mount(InventoryPage, { global: { plugins: [router] } });
+    await flushPromises();
+    await wrapper.get('form.inventory-search').trigger('submit');
     await flushPromises();
 
     expect(wrapper.text()).toContain('Inventory unavailable');
     await wrapper.get('[data-testid="retry-inventory"]').trigger('click');
     await flushPromises();
     expect(wrapper.text()).toContain('Motor Controller');
-    expect(fetchAllItems).toHaveBeenCalledTimes(2);
+    expect(fetchItems).toHaveBeenCalledTimes(2);
   });
 });

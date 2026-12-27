@@ -16,6 +16,7 @@ const statuses = [
       <label class="field"><span>Status *</span><select v-model="unit.status" name="repairment_status"><option value="">Select status</option><option v-for="[value, label] in statuses" :key="value" :value="value">{{ label }}</option></select></label>
     </div>
     <label class="field checkbox-field"><input v-model="unit.golden" name="golden" type="checkbox"><span>Golden (functional, never repaired)</span></label>
+    <label class="checkbox-field"><input v-model="unit.external_field_test" name="external_field_test" type="checkbox"><span>In field test outside the lab</span></label>
     <template v-if="!unit.golden">
     <div class="field-grid">
       <label class="field"><span>Field test dates <em>comma separated</em></span><input v-model="unit.field_test_date_text" placeholder="2026-09-07, 2026-09-08"></label>

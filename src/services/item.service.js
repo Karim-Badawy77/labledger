@@ -3,13 +3,9 @@ const Item = require("../models/item.model");
 const History = require("../models/history.model");
 const { buildFieldChanges, plain } = require('./history.service');
 const ApiError = require("../utils/api-error");
-const {
-    normalizeInventoryState,
-    snapshotInventoryState,
-    isInventoryTransaction,
-} = require("./inventory-state");
+const { normalizeItemLocation } = require("./inventory-state");
 const { removeFiles } = require("./file.service");
-const { syncRepairments } = require('./repairment.service');
+const { syncRepairments, deliveryFields } = require('./repairment.service');
 const Repairment = require('../models/repairment.model');
 
 const EDITABLE = [
@@ -24,7 +20,6 @@ const EDITABLE = [
     "description",
     "tags",
     "updates",
-    "delivered_by",
 ];
 
 function assertId(id) {
@@ -42,19 +37,16 @@ function imageRecords(files) {
 
 async function createItem(payload, files = []) {
     const { owner: legacyOwner, ...itemPayload } = payload;
-    const state = normalizeInventoryState(itemPayload);
+    const location = normalizeItemLocation(itemPayload);
     const totalQuantity = itemPayload.total_quantity ?? 1;
-    const availableQuantity = state.stored
-        ? (payload.available_quantity ?? totalQuantity)
-        : 0;
     let created;
     try {
         await mongoose.connection.transaction(async (session) => {
             created = await new Item({
                 ...itemPayload,
                 total_quantity: totalQuantity,
-                available_quantity: availableQuantity,
-                ...state,
+                available_quantity: payload.available_quantity ?? totalQuantity,
+                location,
                 images: imageRecords(files),
             }).save({ session });
             if (Array.isArray(payload.repairments)) {
@@ -67,6 +59,7 @@ async function createItem(payload, files = []) {
                     }
                     await new Repairment({
                         ...repairment,
+                        ...deliveryFields(repairment.status, repairment.delivered_to, repairment.delivered_at),
                         ...(repairment.owner === undefined && legacyOwner !== undefined ? { owner: legacyOwner } : {}),
                         item_id: created._id,
                         ...(!repairment.serial_num && created.serial_num[index] ? { serial_num: created.serial_num[index] } : {}),
@@ -96,6 +89,7 @@ async function listItems({
     includeDeleted = false,
     page = 1,
     limit = 20,
+    query = "",
 } = {}) {
     page = Number(page);
     limit = Number(limit);
@@ -108,9 +102,26 @@ async function listItems({
     )
         throw new ApiError(400, "Invalid pagination");
     const filter = includeDeleted ? {} : { deleted: false };
+    if (typeof query !== "string")
+        throw new ApiError(400, "Invalid search query");
+    const search = query.trim();
+    if (search) {
+        const pattern = new RegExp(RegExp.escape(search), "i");
+        const ownerItemIds = await Repairment.distinct("item_id", {
+            deleted: false,
+            owner: pattern,
+        });
+        filter.$or = [
+            { name: pattern },
+            { part_num: pattern },
+            { description: pattern },
+            { tags: pattern },
+            { _id: { $in: ownerItemIds } },
+        ];
+    }
     const [items, total] = await Promise.all([
         Item.find(filter)
-            .sort({ "dates.created": -1 })
+            .sort({ "dates.created": -1, _id: -1 })
             .skip((page - 1) * limit)
             .limit(limit),
         Item.countDocuments(filter),
@@ -123,10 +134,12 @@ async function listItems({
         })
         : [];
     const goldenItemIdSet = new Set(goldenItemIds.map((id) => String(id)));
-    const itemRepairments = items.length ? await Repairment.find({ item_id: { $in: items.map((item) => item._id) }, deleted: false }).select('item_id owner').lean() : [];
+    const itemRepairments = items.length ? await Repairment.find({ item_id: { $in: items.map((item) => item._id) }, deleted: false }).select('item_id owner external_field_test').lean() : [];
     const ownersByItem = new Map();
+    const externalFieldTestItems = new Set();
     for (const repairment of itemRepairments) {
         const key = String(repairment.item_id);
+        if (repairment.external_field_test) externalFieldTestItems.add(key);
         if (!ownersByItem.has(key)) ownersByItem.set(key, []);
         if (repairment.owner) ownersByItem.get(key).push(repairment.owner);
     }
@@ -136,6 +149,7 @@ async function listItems({
         return {
             ...itemData,
             owners: [...new Set(ownersByItem.get(String(item._id)) || [])],
+            has_external_field_test: externalFieldTestItems.has(String(item._id)),
             has_golden_repairment: goldenItemIdSet.has(String(item._id)),
         };
     });
@@ -172,39 +186,12 @@ async function updateItem(id, patch, files = []) {
             if (Object.hasOwn(patch, 'total_quantity') && !Object.hasOwn(patch, 'available_quantity')) {
                 item.available_quantity = Math.min(item.available_quantity, item.total_quantity);
             }
-            if (
-                ["stored", "location", "delivered_to", "under_repairment"].some((key) =>
-                    Object.hasOwn(patch, key),
-                )
-            ) {
-                const state = normalizeInventoryState({
-                    stored: Object.hasOwn(patch, "stored")
-                        ? patch.stored
-                        : item.stored,
-                    location: Object.hasOwn(patch, "location")
-                        ? patch.location
-                        : item.location?.toObject(),
-                    under_repairment: Object.hasOwn(patch, 'under_repairment')
-                        ? patch.under_repairment
-                        : item.under_repairment,
-                    delivered_to: Object.hasOwn(patch, "delivered_to")
-                        ? patch.delivered_to
-                        : item.delivered_to,
-                });
-                item.stored = state.stored;
-                item.location = state.location;
-                item.delivered_to = state.delivered_to;
-            }
-            if (!item.stored) item.available_quantity = 0;
-            if (!item.stored) {
-                const undeliveredRepairments = await Repairment.countDocuments({
-                    item_id: item._id,
-                    deleted: false,
-                    status: { $ne: "delivered" },
-                }).session(session);
-                if (undeliveredRepairments > 0) {
-                    throw new ApiError(400, "All repairments must be delivered before the item can be delivered");
-                }
+            if (Object.hasOwn(patch, "location") || Object.hasOwn(patch, "under_repairment")) {
+                const location = Object.hasOwn(patch, "location") ? patch.location : item.location;
+                item.location = normalizeItemLocation(
+                    { location, under_repairment: item.under_repairment },
+                    { required: Boolean(before.location?.warehouse) },
+                );
             }
             const activeImages = item.images.filter((image) => !image.deleted).sort((a, b) => a.order - b.order);
             const removeIds = new Set((patch.removeImageIds || []).map(String));
@@ -229,7 +216,7 @@ async function updateItem(id, patch, files = []) {
             item.images.push(...newImages);
             await item.save({ session });
             await syncRepairments(item, session);
-            const changes = buildFieldChanges(before, item.toObject(), [...EDITABLE, 'images', 'stored', 'location', 'delivered_to', 'deleted']);
+            const changes = buildFieldChanges(before, item.toObject(), [...EDITABLE, 'images', 'location', 'deleted']);
             if (changes.length) {
                 item.edit_count = (before.edit_count || 0) + 1;
                 await item.save({ session });

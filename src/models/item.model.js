@@ -26,7 +26,6 @@ const updateSchema = new mongoose.Schema({
 const itemSchema = new mongoose.Schema(
     {
         images: { type: [imageSchema], default: [] },
-        stored: { type: Boolean, required: true },
         deleted: { type: Boolean, default: false },
         location: { type: locationSchema },
         organization: { type: String, trim: true },
@@ -57,20 +56,11 @@ const itemSchema = new mongoose.Schema(
         updates: { type: [updateSchema], default: [] },
         name: { type: String, required: true, trim: true },
         part_num: { type: String, trim: true },
-        delivered_by: { type: String, trim: true },
-        delivered_to: {
-            type: String,
-            trim: true,
-            validate: {
-                validator(value) {
-                    return this.stored || Boolean(value);
-                },
-                message: "delivered_to is required for delivered items",
-            },
-        },
     },
     {
         collection: "items",
+        toObject: { schemaFieldsOnly: true },
+        toJSON: { schemaFieldsOnly: true },
         timestamps: { createdAt: "dates.created", updatedAt: "dates.modified" },
     },
 );
@@ -79,32 +69,6 @@ itemSchema.pre("validate", function validateState() {
     if (this.isNew && !this.isModified("available_quantity")) {
         this.available_quantity = this.total_quantity;
     }
-    const underRepair =
-        this.under_repairment &&
-        this.stored &&
-        this.location?.warehouse === "lab" &&
-        this.location.section == null &&
-        this.location.pack == null;
-    if (
-        this.stored &&
-        !underRepair &&
-        !this.location?.warehouse
-    ) {
-        this.invalidate(
-            "location",
-            "location warehouse is required for stored items",
-        );
-    }
-    if (this.stored && this.delivered_to)
-        this.invalidate(
-            "delivered_to",
-            "delivered_to must be empty for stored items",
-        );
-    if (!this.stored && !this.delivered_to)
-        this.invalidate(
-            "delivered_to",
-            "delivered_to is required for delivered items",
-        );
 });
 
 itemSchema.index({ deleted: 1, "dates.created": -1 });

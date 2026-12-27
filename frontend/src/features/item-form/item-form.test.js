@@ -7,7 +7,7 @@ import ItemForm from './ItemForm.vue';
 describe('item form domain', () => {
   it('serializes under-repair unit data and validates quantity cards', () => {
     const form = {
-      ...emptyItemForm(), name: 'Board', stored: true, under_repairment: true, quantity: 2,
+      ...emptyItemForm(), name: 'Board', under_repairment: true, total_quantity: 2,
       repairments: [{ status: 'repairing' }, { status: 'repairing', repaired: true }]
     };
     expect(validateItemForm(form)).toEqual({});
@@ -22,9 +22,9 @@ describe('item form domain', () => {
     expect(JSON.parse(toItemFormData(form).get('repairments'))[0]).toMatchObject({ status: 'repairing', golden: true, serial_num: 'SN-1' });
   });
 
-  it('serializes a partial set of golden units for a delivered item', () => {
+  it('serializes a partial set of golden units for an unavailable item', () => {
     const form = {
-      ...emptyItemForm(), name: 'Delivered stock', stored: false, delivered_to: 'Assembly', total_quantity: 4,
+      ...emptyItemForm(), name: 'Unavailable stock', location: { warehouse: 'W1' }, total_quantity: 4,
       available_quantity: 0, repairments: [
         { status: 'repairing', golden: true, serial_num: 'G-1' },
         { status: 'repairing', golden: true, serial_num: 'G-2' }
@@ -37,7 +37,7 @@ describe('item form domain', () => {
 
   it('rejects a golden quantity greater than total quantity', () => {
     const errors = validateItemForm({
-      ...emptyItemForm(), stored: false, delivered_to: 'Assembly', total_quantity: 2,
+      ...emptyItemForm(), total_quantity: 2,
       goldenIncluded: true, goldenQuantity: 3
     });
     expect(errors.goldenQuantity).toContain('cannot exceed');
@@ -62,14 +62,13 @@ describe('item form domain', () => {
     };
     expect(validateItemForm(form, [], 0)).toEqual({});
 
-    form.stored = false;
-    form.delivered_to = 'Assembly';
-    expect(validateItemForm(form, [], 0)).toEqual({});
+    form.location.warehouse = '';
+    expect(validateItemForm(form)['location.warehouse']).toBe('Warehouse is required');
   });
 
   it('maps an item without mutating it and serializes structured fields', () => {
     const item = {
-      name: 'Board', part_num: 'B-1', stored: true, tags: ['control'], updates: [{ text: 'Checked' }],
+      name: 'Board', part_num: 'B-1', tags: ['control'], updates: [{ text: 'Checked' }],
       location: { warehouse: 'W1', section: 'S1', pack: 'P1' }
     };
     const form = itemToForm(item);
@@ -84,7 +83,7 @@ describe('item form domain', () => {
   });
 
   it('rejects excess, oversized, and unsupported images', () => {
-    const form = { ...emptyItemForm(), name: 'Board', part_num: 'B-1', stored: false, delivered_to: 'Lab' };
+    const form = { ...emptyItemForm(), name: 'Board', part_num: 'B-1' };
     const textFile = new File(['x'], 'notes.txt', { type: 'text/plain' });
     const largeFile = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.png', { type: 'image/png' });
 
@@ -97,14 +96,13 @@ describe('item form domain', () => {
 describe('ItemForm', () => {
   it('shows golden controls independently of item status and submits the chosen golden units', async () => {
     const wrapper = mount(ItemForm, { props: { initialItem: emptyItemForm(), creationMode: true } });
-    await wrapper.get('[value="delivered"]').setValue();
     await wrapper.get('[name="total_quantity"]').setValue('3');
     expect(wrapper.find('[name="golden_included"]').exists()).toBe(true);
     await wrapper.get('[name="golden_included"]').setValue(true);
     await wrapper.get('[name="golden_quantity"]').setValue('2');
     await wrapper.get('[name="serial_num"]').setValue('G-1, G-2');
-    await wrapper.get('[name="name"]').setValue('Delivered stock');
-    await wrapper.get('[name="delivered_to"]').setValue('Assembly');
+    await wrapper.get('[name="name"]').setValue('Stock board');
+    await wrapper.get('[name="warehouse"]').setValue('W1');
     await wrapper.get('form').trigger('submit');
     expect(wrapper.emitted('submit')[0][0].form.repairments).toMatchObject([
       { status: 'repairing', golden: true, serial_num: 'G-1' }, { status: 'repairing', golden: true, serial_num: 'G-2' }
@@ -177,12 +175,10 @@ describe('ItemForm', () => {
   it('shows examples for item and repairment unit text fields', async () => {
     const wrapper = mount(ItemForm, { props: { initialItem: emptyItemForm(), creationMode: true } });
     const expectExamples = () => {
-      for (const field of wrapper.findAll('input:not([type="radio"]):not([type="file"]), textarea')) {
+      for (const field of wrapper.findAll('input:not([type]), input[type="text"], textarea')) {
         expect(field.attributes('placeholder')).toBeTruthy();
       }
     };
-    expectExamples();
-    await wrapper.get('[value="delivered"]').setValue();
     expectExamples();
     await wrapper.get('[value="under_repair"]').setValue();
     expectExamples();
@@ -215,32 +211,30 @@ describe('ItemForm', () => {
   it('renders under-repair unit cards with a status select', async () => {
     const wrapper = mount(ItemForm, { props: { initialItem: emptyItemForm(), busy: false, creationMode: true } });
     await wrapper.get('[value="under_repair"]').setValue();
-    await wrapper.get('[name="quantity"]').setValue('2');
+    await wrapper.get('[name="total_quantity"]').setValue('2');
     expect(wrapper.findAll('[data-testid="repairment-unit"]').length).toBe(2);
     expect(wrapper.findAll('[name="repairment_status"]').length).toBe(2);
   });
 
-  it('switches conditional fields and emits valid multipart-ready state', async () => {
+  it('edits the location without item delivery fields', async () => {
     const wrapper = mount(ItemForm, { props: { initialItem: emptyItemForm(), busy: false } });
     expect(wrapper.find('[name="warehouse"]').exists()).toBe(true);
-    await wrapper.get('[value="delivered"]').setValue();
-    expect(wrapper.find('[name="warehouse"]').exists()).toBe(false);
-    expect(wrapper.find('[name="delivered_to"]').exists()).toBe(true);
+    expect(wrapper.find('[name="delivered_to"]').exists()).toBe(false);
 
     await wrapper.get('[name="name"]').setValue('Controller');
     await wrapper.get('[name="part_num"]').setValue('PCB-1');
-    await wrapper.get('[name="delivered_to"]').setValue('Assembly');
+    await wrapper.get('[name="warehouse"]').setValue('W1');
     await wrapper.get('form').trigger('submit');
 
     expect(wrapper.emitted('submit')).toHaveLength(1);
     expect(wrapper.emitted('submit')[0][0].form).toMatchObject({
-      name: 'Controller', part_num: 'PCB-1', stored: false, delivered_to: 'Assembly'
+      name: 'Controller', part_num: 'PCB-1', location: { warehouse: 'W1' }
     });
   });
 
   it('allows update notes on under-repair items in edit mode', async () => {
     const wrapper = mount(ItemForm, {
-      props: { initialItem: { ...emptyItemForm(), name: 'Controller', under_repairment: true, stored: true, location: { warehouse: 'lab', section: '', pack: '' } }, busy: false }
+      props: { initialItem: { ...emptyItemForm(), name: 'Controller', under_repairment: true, location: { warehouse: 'lab', section: '', pack: '' } }, busy: false }
     });
 
     await wrapper.get('[name="new_update"]').setValue('Checked after repair');
@@ -250,9 +244,9 @@ describe('ItemForm', () => {
   });
 
   it.each([
-    ['stored', { stored: true, location: { warehouse: 'W1', section: 'S1', pack: 'P1' } }],
-    ['delivered', { stored: false, delivered_to: 'Assembly' }],
-    ['under repair', { stored: true, under_repairment: true, location: { warehouse: 'lab', section: '', pack: '' } }]
+    ['stored', { location: { warehouse: 'W1', section: 'S1', pack: 'P1' } }],
+    ['unassigned', {}],
+    ['under repair', { under_repairment: true, location: { warehouse: 'lab', section: '', pack: '' } }]
   ])('allows update notes for %s items', async (_state, itemState) => {
     const wrapper = mount(ItemForm, {
       props: { initialItem: { ...emptyItemForm(), name: 'Controller', ...itemState }, busy: false }

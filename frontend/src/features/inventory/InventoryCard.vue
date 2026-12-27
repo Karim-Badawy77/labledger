@@ -17,7 +17,7 @@ defineProps({ item: { type: Object, required: true }, view: { type: String, defa
         <span class="inventory-row__location"><span aria-hidden="true">⌖</span> {{ formatLocation(item) }}</span>
       </span>
       <span class="inventory-row__meta">
-        <StatusBadge :stored="item.stored" :under-repairment="item.under_repairment" />
+        <StatusBadge :stored="Boolean(item.location?.warehouse)" :under-repairment="item.under_repairment" />
         <span v-if="item.has_golden_repairment" class="status-badge status-badge--golden inventory-row__golden-badge">Golden</span>
         <span class="inventory-row__quantity" :aria-label="`${item.available_quantity ?? item.total_quantity ?? 1} available`">
           <strong>{{ item.available_quantity ?? item.total_quantity ?? 1 }}</strong> available
@@ -30,7 +30,7 @@ defineProps({ item: { type: Object, required: true }, view: { type: String, defa
       <img v-if="primaryImage(item)" :src="primaryImage(item)" :alt="`${item.name} board`">
       <div v-else class="pcb-placeholder" aria-label="No item image"><span></span><i></i><b>PCB</b></div>
       <span class="inventory-card__badges">
-        <StatusBadge :stored="item.stored" :under-repairment="item.under_repairment" />
+        <StatusBadge :stored="Boolean(item.location?.warehouse)" :under-repairment="item.under_repairment" />
         <span v-if="item.has_golden_repairment" class="status-badge status-badge--golden">Golden</span>
       </span>
       <span class="quantity-badge" :aria-label="`${item.available_quantity ?? item.total_quantity ?? 1} available`">

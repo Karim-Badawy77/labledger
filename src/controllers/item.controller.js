@@ -2,7 +2,7 @@ const itemService = require("../services/item.service");
 const { removeFiles } = require("../services/file.service");
 
 const JSON_FIELDS = ["location", "tags", "updates", "removeImageIds", "imageOrder", "serial_num", "repairments"];
-const ITEM_FIELDS = new Set(['name', 'part_num', 'stored', 'deleted', 'location', 'organization', 'serial_num', 'under_repairment', 'type', 'edit_count', 'total_quantity', 'available_quantity', 'description', 'tags', 'updates', 'delivered_by', 'delivered_to', 'images', 'removeImageIds', 'imageOrder', 'repairments']);
+const ITEM_FIELDS = new Set(['name', 'part_num', 'deleted', 'location', 'organization', 'serial_num', 'under_repairment', 'type', 'edit_count', 'total_quantity', 'available_quantity', 'description', 'tags', 'updates', 'images', 'removeImageIds', 'imageOrder', 'repairments']);
 
 function parsePayload(body) {
     const payload = { ...body };
@@ -15,13 +15,6 @@ function parsePayload(body) {
     for (const field of JSON_FIELDS) {
         if (typeof payload[field] === "string")
             payload[field] = JSON.parse(payload[field]);
-    }
-    if (typeof payload.stored === "string") {
-        if (!["true", "false"].includes(payload.stored))
-            throw Object.assign(new Error("stored must be true or false"), {
-                statusCode: 400,
-            });
-        payload.stored = payload.stored === "true";
     }
     for (const field of ['under_repairment']) {
         if (typeof payload[field] === 'string') {
@@ -60,6 +53,7 @@ const list = asyncController(async (req, res) => {
         includeDeleted: req.query.includeDeleted === "true",
         page: req.query.page || 1,
         limit: req.query.limit || 20,
+        query: req.query.q,
     });
     res.json({ success: true, data });
 });

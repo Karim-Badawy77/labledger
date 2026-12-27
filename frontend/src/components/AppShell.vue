@@ -1,18 +1,20 @@
 <template>
     <div class="app-shell">
+        <a class="skip-link" href="#page-content">Skip to content</a>
         <header class="site-header">
             <RouterLink class="brand" to="/items"
                 ><span class="brand-mark">
-                    <img src="/assets/PCB Logo1.png" alt="LabLedger logo" />
+                    <img :src="brandLogo" alt="" width="40" height="40" />
                 </span>
                 <span>
                     <strong>LabLedger</strong><small>Inventory</small></span
                 ></RouterLink
             >
             <nav aria-label="Primary navigation">
-                <RouterLink to="/items">Browse</RouterLink>
+                <RouterLink to="/items">Inventory</RouterLink>
+                <RouterLink to="/history">History</RouterLink>
                 <RouterLink class="nav-add" to="/items/new"
-                    >＋ <span>New item</span></RouterLink
+                    ><span>New item</span></RouterLink
                 >
                 <button
                     type="button"
@@ -23,8 +25,20 @@
                     Check server
                 </button>
             </nav>
+            <div class="workspace-controls">
+                <label class="theme-control">
+                    <span>Theme</span>
+                    <select :value="theme" @change="setTheme($event.target.value)">
+                        <option value="system">System</option>
+                        <option value="light">Light</option>
+                        <option value="dark">Dark</option>
+                    </select>
+                </label>
+            </div>
         </header>
-        <RouterView />
+        <div id="page-content" class="workspace-content" tabindex="-1">
+            <RouterView />
+        </div>
         <footer class="site-footer">
             <span>LabLedger / Inventory</span>
             <span class="developer-credit"
@@ -41,7 +55,21 @@
 </template>
 
 <script setup>
+import { ref } from "vue";
 import { apiRequest } from "@/lib/api";
+
+const brandLogo = "/assets/PCB Logo1.png";
+const theme = ref(document.documentElement.dataset.theme || "system");
+
+function setTheme(value) {
+    theme.value = value;
+    document.documentElement.dataset.theme = value;
+    try {
+        localStorage.setItem("labledger-theme", value);
+    } catch {
+        // The current document can still use the selected theme.
+    }
+}
 
 async function checkHealth() {
     let timeOut = 5000;

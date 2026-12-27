@@ -3,10 +3,23 @@ import { mount } from '@vue/test-utils';
 import RepairmentForm from './RepairmentForm.vue';
 
 describe('RepairmentForm', () => {
-  it('starts a new unit on a delivered item as delivered', async () => {
-    const wrapper = mount(RepairmentForm, { props: { parentItem: { stored: false, delivered_to: 'Assembly' } } });
-    expect(wrapper.get('[name="status"]').element.value).toBe('delivered');
-    expect(wrapper.get('[name="delivered_to"]').element.value).toBe('Assembly');
+  it('can manually clear an active external field test', async () => {
+    const wrapper = mount(RepairmentForm, { props: { initialRepairment: { external_field_test: true } } });
+    const flag = wrapper.get('[name="external_field_test"]');
+    expect(flag.element.checked).toBe(true);
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('submit')[0][0]).not.toHaveProperty('external_field_test');
+    await flag.setValue(false);
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('submit')[1][0].external_field_test).toBe(false);
+  });
+
+  it('allows a new repairment to select its own delivery status', async () => {
+    const wrapper = mount(RepairmentForm);
+    expect(wrapper.get('[name="status"]').element.value).toBe('repairing');
+    expect(wrapper.find('[name="delivered_to"]').exists()).toBe(false);
+    await wrapper.get('[name="status"]').setValue('delivered');
+    await wrapper.get('[name="delivered_to"]').setValue('Assembly');
     await wrapper.get('form').trigger('submit');
     expect(wrapper.emitted('submit')[0][0]).toMatchObject({ status: 'delivered', delivered_to: 'Assembly' });
   });
@@ -75,9 +88,9 @@ describe('RepairmentForm', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('cannot be both repaired and golden');
   });
 
-  it('aligns repaired and golden checkboxes in one flags section', () => {
+  it('aligns unit flag checkboxes in one section', () => {
     const wrapper = mount(RepairmentForm);
-    expect(wrapper.get('[data-testid="repairment-flags"]').findAll('input[type="checkbox"]')).toHaveLength(2);
+    expect(wrapper.get('[data-testid="repairment-flags"]').findAll('input[type="checkbox"]')).toHaveLength(3);
   });
 
   it('shows only serial number and status fields for a golden unit', async () => {

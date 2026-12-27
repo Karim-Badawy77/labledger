@@ -21,12 +21,18 @@ export async function apiRequest(path, options = {}, fetchImpl = fetch) {
   return body?.data;
 }
 
+export async function fetchItems({ page = 1, limit = 15, query = "" } = {}, fetchImpl = fetch) {
+  const params = new URLSearchParams({ page, limit });
+  if (query) params.set('q', query);
+  return apiRequest(`/api/items?${params}`, {}, fetchImpl);
+}
+
 export async function fetchAllItems(fetchImpl = fetch) {
   const allItems = [];
   let page = 1;
 
   while (true) {
-    const data = await apiRequest(`/api/items?page=${page}&limit=100`, {}, fetchImpl);
+    const data = await fetchItems({ page, limit: 100 }, fetchImpl);
     const pageItems = Array.isArray(data?.items) ? data.items : [];
     allItems.push(...pageItems);
     if (pageItems.length === 0 || allItems.length >= Number(data?.total || 0)) break;

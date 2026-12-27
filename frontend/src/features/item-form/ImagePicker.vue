@@ -161,12 +161,12 @@ onBeforeUnmount(revokePreviews);
     align-items: center;
     gap: 16px;
     padding: 20px;
-    border: 1px dashed var(--green-2, #245c3d);
+    border: 1px dashed var(--control-line);
     border-radius: 12px;
     background: color-mix(
         in srgb,
-        var(--paper, #fffdf6) 88%,
-        var(--lime, #d7f04b)
+        var(--surface) 88%,
+        var(--selected)
     );
     text-align: center;
     cursor: auto;
@@ -174,7 +174,7 @@ onBeforeUnmount(revokePreviews);
 .upload-icon {
     font-size: 28px;
     line-height: 1;
-    color: var(--green, #173f2b);
+    color: var(--accent);
     flex: 0 0 36px;
 }
 .upload-actions {
@@ -199,18 +199,17 @@ onBeforeUnmount(revokePreviews);
     padding: 12px 14px;
     min-height: 48px;
     border-radius: 9px;
-    background: var(--green, #173f2b);
-    color: #fff;
+    background: var(--accent);
+    color: var(--accent-text);
     cursor: pointer;
     user-select: none;
     font-weight: 800;
     text-align: center;
 }
 .btn.secondary {
-    background: #fff;
-    color: var(--green, #173f2b);
-    border: 1px solid var(--green-2, #245c3d);
-    background: var(--paper, #fffdf6);
+    color: var(--accent);
+    border: 1px solid var(--control-line);
+    background: var(--surface);
 }
 .btn:active {
     transform: translateY(1px);

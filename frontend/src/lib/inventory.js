@@ -16,8 +16,8 @@ export function filterItems(items, criteria = {}) {
       .map(normalizeSearch)
       .join(' ');
     if (query && !searchable.includes(query)) return false;
-    if (status === 'stored' && !item.stored) return false;
-    if (status === 'delivered' && item.stored) return false;
+    if (criteria.externalFieldTest && !item.has_external_field_test) return false;
+    if (status === 'stored' && (!item.location?.warehouse || item.under_repairment)) return false;
     if (status === 'repairing' && !item.under_repairment) return false;
     if (organization && normalizeSearch(item.organization) !== organization) return false;
     if (warehouse && normalizeSearch(item.location?.warehouse) !== warehouse) return false;
@@ -39,8 +39,7 @@ export function uniqueFilterOptions(items) {
 }
 
 export function formatLocation(item) {
-  if (!item?.stored) return item?.delivered_to || '—';
-  return [item.location?.warehouse, item.location?.section, item.location?.pack].filter(Boolean).join(' / ') || '—';
+  return [item?.location?.warehouse, item?.location?.section, item?.location?.pack].filter(Boolean).join(' / ') || '—';
 }
 
 export function primaryImage(item) {

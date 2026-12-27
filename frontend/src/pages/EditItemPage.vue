@@ -46,8 +46,8 @@ async function save(payload) {
         <header class="editor-hero">
             <RouterLink class="back-link" :to="`/items/${route.params.id}`"
                 >← Item details</RouterLink
-            ><span class="eyebrow eyebrow--light">Edit inventory record</span>
-            <h1>Update this component.</h1>
+            >
+            <h1>Edit inventory item</h1>
         </header>
         <FeedbackMessage :message="error" /><ItemForm
             v-if="item"

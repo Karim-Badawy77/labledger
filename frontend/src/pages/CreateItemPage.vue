@@ -45,8 +45,7 @@ onBeforeRouteLeave(() => !dirty.value || submitted.value || window.confirm('Disc
   <main class="page editor-page">
     <header class="editor-hero">
       <RouterLink class="back-link" to="/items">← Inventory</RouterLink>
-      <span class="eyebrow eyebrow--light">New inventory record</span>
-      <h1>Catalog a new component.</h1>
+      <h1>New inventory item</h1>
       <p>Document the board, assign its current state, and add clear photos.</p>
     </header>
     <FeedbackMessage :message="error" />

@@ -4,19 +4,22 @@ const History = require('../../src/models/history.model');
 const Repairment = require('../../src/models/repairment.model');
 
 test('stored item accepts a complete location', async () => {
-  const item = new Item({ name: 'PCB', part_num: 'P-1', stored: true,
+  const item = new Item({ name: 'PCB', part_num: 'P-1',
     location: { warehouse: 'W1', section: 'S1', pack: 'P1' } });
   await expect(item.validate()).resolves.toBeUndefined();
   expect(item.deleted).toBe(false);
 });
 
-test('delivered item requires delivered_to', async () => {
-  const item = new Item({ name: 'PCB', part_num: 'P-1', stored: false });
-  await expect(item.validate()).rejects.toThrow(/delivered_to/);
+test('legacy delivery fields do not appear in item responses', async () => {
+  const item = Item.hydrate({ name: 'PCB', stored: false, delivered_to: 'Lab', delivered_by: 'Tech' });
+  await expect(item.validate()).resolves.toBeUndefined();
+  expect(item.toObject()).not.toHaveProperty('stored');
+  expect(item.toJSON()).not.toHaveProperty('delivered_to');
+  expect(item.toObject()).not.toHaveProperty('delivered_by');
 });
 
 test('image and update records receive ids', () => {
-  const item = new Item({ name: 'PCB', part_num: 'P-1', stored: false, delivered_to: 'Lab',
+  const item = new Item({ name: 'PCB', part_num: 'P-1',
     images: [{ path: '/uploads/a.png', originalName: 'a.png' }],
     updates: [{ text: 'Checked' }] });
   expect(item.images[0]._id).toBeDefined();
@@ -29,7 +32,7 @@ test('history accepts the deleted marker', async () => {
 });
 
 test('stage 2 item fields have defaults and validation', async () => {
-  const item = new Item({ name: 'PCB', stored: false, delivered_to: 'Lab' });
+  const item = new Item({ name: 'PCB' });
   await expect(item.validate()).resolves.toBeUndefined();
   expect(item.part_num).toBeUndefined();
   expect(item.serial_num).toEqual([]);
@@ -38,7 +41,7 @@ test('stage 2 item fields have defaults and validation', async () => {
   expect(item.edit_count).toBe(0);
   expect(item.total_quantity).toBe(1);
   expect(item.available_quantity).toBe(1);
-  await expect(new Item({ name: 'x', stored: false, delivered_to: 'Lab', type: 'bad' }).validate()).rejects.toThrow();
+  await expect(new Item({ name: 'x', type: 'bad' }).validate()).rejects.toThrow();
 });
 
 test('repairment validates status and structured spare parts', async () => {

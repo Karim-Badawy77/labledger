@@ -16,11 +16,10 @@ function testRouter() {
   });
 }
 
-async function fillDeliveredForm(wrapper) {
-  await wrapper.get('[value="delivered"]').setValue();
+async function fillItemForm(wrapper) {
   await wrapper.get('[name="name"]').setValue('Controller');
   await wrapper.get('[name="part_num"]').setValue('PCB-1');
-  await wrapper.get('[name="delivered_to"]').setValue('Assembly');
+  await wrapper.get('[name="warehouse"]').setValue('W1');
 }
 
 describe('CreateItemPage', () => {
@@ -32,7 +31,7 @@ describe('CreateItemPage', () => {
     await router.push('/items/new');
     await router.isReady();
     const wrapper = mount(CreateItemPage, { global: { plugins: [router] } });
-    await fillDeliveredForm(wrapper);
+    await fillItemForm(wrapper);
     await wrapper.get('form').trigger('submit');
     await flushPromises();
 
@@ -46,7 +45,7 @@ describe('CreateItemPage', () => {
     await router.push('/items/new');
     await router.isReady();
     const wrapper = mount(CreateItemPage, { global: { plugins: [router] } });
-    await fillDeliveredForm(wrapper);
+    await fillItemForm(wrapper);
     await wrapper.get('form').trigger('submit');
     await flushPromises();
 

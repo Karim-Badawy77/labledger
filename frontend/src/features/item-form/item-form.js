@@ -4,23 +4,24 @@ export const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 
 export function emptyItemForm() {
   return {
-    name: '', part_num: '', stored: true, under_repairment: false, organization: '', type: '', total_quantity: 1, available_quantity: 1,
+    name: '', part_num: '', under_repairment: false, organization: '', type: '', total_quantity: 1, available_quantity: 1,
     serial_num: [], serialNumText: '', repairments: [], goldenIncluded: false, goldenQuantity: 1, goldenSerialNumText: '',
     location: { warehouse: '', section: '', pack: '' },
-    delivered_to: '', delivered_by: '', description: '',
+    description: '',
     tagsText: '', updates: [], newUpdateText: ''
   };
 }
 
 export function collectFormSuggestions(items = []) {
-  const fields = ['name', 'part_num', 'organization', 'delivered_to', 'delivered_by', 'warehouse', 'section', 'pack', 'serial_num', 'repairer', 'spare_part', 'owner'];
+  const fields = ['name', 'part_num', 'organization', 'warehouse', 'section', 'pack', 'serial_num', 'repairer', 'spare_part', 'owner', 'delivered_to', 'delivered_by'];
   const values = Object.fromEntries(fields.map((field) => [field, new Set()]));
   for (const item of items) {
-    for (const field of fields.slice(0, 5)) if (item[field]) values[field].add(String(item[field]).trim());
-    for (const field of fields.slice(5, 8)) if (item.location?.[field]) values[field].add(String(item.location[field]).trim());
+    for (const field of fields.slice(0, 3)) if (item[field]) values[field].add(String(item[field]).trim());
+    for (const field of fields.slice(3, 6)) if (item.location?.[field]) values[field].add(String(item.location[field]).trim());
     for (const owner of item.owners || []) if (owner) values.owner.add(String(owner).trim());
     for (const serial of item.serial_num || []) if (serial) values.serial_num.add(String(serial).trim());
     for (const repairment of item.repairments || []) {
+      for (const field of ['delivered_to', 'delivered_by']) if (repairment[field]) values[field].add(String(repairment[field]).trim());
       if (repairment.serial_num) values.serial_num.add(String(repairment.serial_num).trim());
       if (repairment.owner) values.owner.add(String(repairment.owner).trim());
       for (const repairer of repairment.repairer || []) if (repairer) values.repairer.add(String(repairer).trim());
@@ -36,7 +37,6 @@ export function itemToForm(item = {}) {
     images: Array.isArray(item.images) ? item.images.filter((image) => !image.deleted).map((image) => ({ ...image })) : [],
     name: item.name || '',
     part_num: item.part_num || '',
-    stored: item.stored ?? true,
     under_repairment: item.under_repairment ?? false,
     organization: item.organization || '',
     type: item.type || '',
@@ -53,8 +53,6 @@ export function itemToForm(item = {}) {
       section: item.location?.section || '',
       pack: item.location?.pack || ''
     },
-    delivered_to: item.delivered_to || '',
-    delivered_by: item.delivered_by || '',
     description: item.description || '',
     tagsText: Array.isArray(item.tags) ? item.tags.join(', ') : (item.tagsText || ''),
     updates: (item.updates || []).map((update) => ({ ...update })),
@@ -66,7 +64,7 @@ export function parseTags(tagsText) {
   return [...new Set(String(tagsText || '').split(',').map((tag) => tag.trim()).filter(Boolean))];
 }
 
-export function validateItemForm(form, files = [], retainedImageCount = 0, validateRepairments = true) {
+export function validateItemForm(form, files = [], retainedImageCount = 0, validateRepairments = true, requireWarehouse = true) {
   const errors = {};
   if (!form.name?.trim()) errors.name = 'Name is required';
   if (!Number.isInteger(Number(form.total_quantity)) || Number(form.total_quantity) < 1) errors.total_quantity = 'Total quantity must be a positive whole number';
@@ -82,12 +80,12 @@ export function validateItemForm(form, files = [], retainedImageCount = 0, valid
     (form.repairments || []).forEach((unit, index) => {
       if (!['unrepairable', 'repairing', 'awaiting_spare_part'].includes(unit.status)) errors[`repairments.${index}.status`] = 'Select a unit status';
     });
-  } else if (validateRepairments && form.stored && (form.repairments || []).length && (form.repairments || []).some((unit) => !unit.golden)) {
+  } else if (validateRepairments && (form.repairments || []).length && (form.repairments || []).some((unit) => !unit.golden)) {
     errors.repairments = 'Stored units must be golden';
-  } else if (form.stored) {
-    if (!form.location?.warehouse?.trim()) errors['location.warehouse'] = 'Warehouse is required';
-  } else if (!form.delivered_to?.trim()) {
-    errors.delivered_to = 'Delivered to is required';
+  }
+  if (!form.under_repairment && !form.location?.warehouse?.trim() &&
+      (requireWarehouse || form.location?.section?.trim() || form.location?.pack?.trim())) {
+    errors['location.warehouse'] = 'Warehouse is required';
   }
   if (!Number.isInteger(Number(form.available_quantity)) || Number(form.available_quantity) < 0 || Number(form.available_quantity) > Number(form.total_quantity)) {
     errors.available_quantity = 'Available quantity must be a whole number between zero and total quantity';
@@ -112,7 +110,6 @@ export function toItemFormData(form, files = [], removeImageIds = [], imageOrder
   const body = new FormData();
   body.append('name', form.name.trim());
   body.append('part_num', form.part_num.trim());
-  body.append('stored', String(Boolean(form.stored)));
   body.append('under_repairment', String(Boolean(form.under_repairment)));
   body.append('total_quantity', String(Number(form.total_quantity) || 1));
   body.append('available_quantity', String(Number(form.available_quantity) || 0));
@@ -127,10 +124,7 @@ export function toItemFormData(form, files = [], removeImageIds = [], imageOrder
   appendIfPresent(body, 'organization', form.organization);
   appendIfPresent(body, 'type', form.type);
   appendIfPresent(body, 'description', form.description);
-  appendIfPresent(body, 'delivered_by', form.delivered_by);
-
-  if (form.stored) body.append('location', JSON.stringify(form.location));
-  else appendIfPresent(body, 'delivered_to', form.delivered_to);
+  body.append('location', JSON.stringify(form.location));
 
   const updates = (form.updates || []).map((update) => ({ ...update }));
   if (form.newUpdateText?.trim()) updates.push({ text: form.newUpdateText.trim() });
@@ -143,6 +137,7 @@ export function toItemFormData(form, files = [], removeImageIds = [], imageOrder
       status: unit.status,
       repaired: Boolean(unit.repaired),
       golden: Boolean(unit.golden),
+      external_field_test: Boolean(unit.external_field_test),
       field_test_date: String(unit.field_test_date_text || '').split(',').map((value) => value.trim()).filter(Boolean),
       repairer: String(unit.repairer_text || '').split(',').map((value) => value.trim()).filter(Boolean),
       spare_part: String(unit.spare_part_text || '').split(',').map((value) => value.trim()).filter(Boolean).map((entry) => {

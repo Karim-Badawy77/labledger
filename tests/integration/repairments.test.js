@@ -15,7 +15,7 @@ const app = createApp();
 
 async function createItem(quantity = 1) {
   return request(app).post('/api/items').send({
-    name: 'Repairable controller', stored: true, under_repairment: true, total_quantity: quantity,
+    name: 'Repairable controller', under_repairment: true, total_quantity: quantity,
     available_quantity: quantity,
     location: { warehouse: 'ignored', section: 'ignored', pack: 'ignored' },
   });
@@ -29,7 +29,7 @@ test('under-repair item is normalized to lab and gets one repairment per quantit
 });
 
 test('stored items rely on available quantity and do not get automatic unit records', async () => {
-  const response = await request(app).post('/api/items').send({ name: 'Stock controller', stored: true, total_quantity: 2, location: { warehouse: 'W' } });
+  const response = await request(app).post('/api/items').send({ name: 'Stock controller', total_quantity: 2, location: { warehouse: 'W' } });
   expect(response.status).toBe(201);
   const rows = await Repairment.find({ item_id: response.body.data._id, deleted: false });
   expect(rows).toHaveLength(0);
@@ -38,7 +38,7 @@ test('stored items rely on available quantity and do not get automatic unit reco
 
 test('creates an item with multiple submitted repairment units', async () => {
   const response = await request(app).post('/api/items').send({
-    name: 'Stock controller', stored: true, total_quantity: 2, available_quantity: 2,
+    name: 'Stock controller', total_quantity: 2, available_quantity: 2,
     location: { warehouse: 'W' }, serial_num: ['SN-1', 'SN-2'],
     repairments: [
       { status: 'repairing', golden: true, serial_num: 'SN-1' },
@@ -51,9 +51,9 @@ test('creates an item with multiple submitted repairment units', async () => {
   expect(rows.map((row) => row.serial_num)).toEqual(['SN-1', 'SN-2']);
 });
 
-test('creates only the requested golden units for a delivered item', async () => {
+test('creates only the requested golden units for an item with no availability', async () => {
   const response = await request(app).post('/api/items').send({
-    name: 'Delivered stock', stored: false, delivered_to: 'Assembly', total_quantity: 4, available_quantity: 0,
+    name: 'Unavailable stock', location: { warehouse: 'W' }, total_quantity: 4, available_quantity: 0,
     repairments: [
       { status: 'repairing', golden: true, serial_num: 'G-1' },
       { status: 'repairing', golden: true, serial_num: 'G-2' },
@@ -66,7 +66,7 @@ test('creates only the requested golden units for a delivered item', async () =>
 });
 
 test('repairment updates increment item count and record linked field history', async () => {
-  const item = await Item.create({ name: 'Controller', stored: true, location: { warehouse: 'W', section: 'S', pack: 'P' } });
+  const item = await Item.create({ name: 'Controller', location: { warehouse: 'W', section: 'S', pack: 'P' } });
   const created = await request(app).post(`/api/repairments/item/${item._id}`).send({ status: 'repairing', spare_part: [{ part: 'R1', price: 2 }] });
   const updated = await request(app).patch(`/api/repairments/${created.body.data._id}`).send({ status: 'awaiting_spare_part' });
   expect(updated.status).toBe(200);
@@ -75,7 +75,7 @@ test('repairment updates increment item count and record linked field history', 
 });
 
 test('repairment repaired boolean is persisted independently and recorded in history', async () => {
-  const item = await Item.create({ name: 'Controller', stored: true, location: { warehouse: 'W', section: 'S', pack: 'P' } });
+  const item = await Item.create({ name: 'Controller', location: { warehouse: 'W', section: 'S', pack: 'P' } });
   const created = await request(app).post(`/api/repairments/item/${item._id}`).send({ status: 'repairing' });
   const updated = await request(app).patch(`/api/repairments/${created.body.data._id}`).send({ repaired: true });
 
@@ -85,7 +85,7 @@ test('repairment repaired boolean is persisted independently and recorded in his
 });
 
 test('rejects repairments that are both repaired and golden on create and update', async () => {
-  const item = await Item.create({ name: 'Controller', stored: true, location: { warehouse: 'W', section: 'S', pack: 'P' } });
+  const item = await Item.create({ name: 'Controller', location: { warehouse: 'W', section: 'S', pack: 'P' } });
   const invalidCreate = await request(app).post(`/api/repairments/item/${item._id}`).send({ status: 'repairing', repaired: true, golden: true });
   expect(invalidCreate.status).toBe(400);
 
@@ -94,17 +94,29 @@ test('rejects repairments that are both repaired and golden on create and update
   expect(invalidUpdate.status).toBe(400);
 });
 
-test('allows a delivered unit to be marked golden while remaining delivered', async () => {
-  const item = await Item.create({ name: 'Delivered controller', stored: false, delivered_to: 'Assembly', total_quantity: 1, available_quantity: 0 });
-  const created = await request(app).post(`/api/repairments/item/${item._id}`).send({ status: 'delivered', delivered_to: 'Assembly' });
+test('legacy delivered items allow independent repairment statuses', async () => {
+  const { insertedId } = await Item.collection.insertOne({
+    name: 'Legacy controller', deleted: false, stored: false, delivered_to: 'Assembly',
+    total_quantity: 1, available_quantity: 0,
+  });
+  const created = await request(app).post(`/api/repairments/item/${insertedId}`).send({ status: 'repairing' });
   expect(created.status).toBe(201);
-  const updated = await request(app).patch(`/api/repairments/${created.body.data._id}`).send({ golden: true, status: 'delivered' });
+
+  const updated = await request(app).patch(`/api/repairments/${created.body.data._id}`).send({
+    golden: true, status: 'delivered', delivered_to: 'Service team',
+  });
   expect(updated.status).toBe(200);
-  expect(updated.body.data).toMatchObject({ status: 'delivered', golden: true });
+  expect(updated.body.data).toMatchObject({ status: 'delivered', golden: true, delivered_to: 'Service team' });
+
+  const itemUpdate = await request(app).patch(`/api/items/${insertedId}`).send({ location: {}, description: 'Updated' });
+  expect(itemUpdate.status).toBe(200);
+  expect(itemUpdate.body.data).toMatchObject({ description: 'Updated', available_quantity: 0 });
+  expect(itemUpdate.body.data).not.toHaveProperty('stored');
+  expect(itemUpdate.body.data).not.toHaveProperty('delivered_to');
 });
 
 test('adding a repairment increases total quantity and available quantity by one', async () => {
-  const item = await Item.create({ name: 'Controller', stored: true, location: { warehouse: 'W', section: 'S', pack: 'P' }, total_quantity: 3, available_quantity: 2 });
+  const item = await Item.create({ name: 'Controller', location: { warehouse: 'W', section: 'S', pack: 'P' }, total_quantity: 3, available_quantity: 2 });
   await Repairment.insertMany(Array.from({ length: 3 }, () => ({ item_id: item._id, status: 'repairing' })));
 
   const created = await request(app).post(`/api/repairments/item/${item._id}`).send({ status: 'repairing' });
@@ -114,7 +126,7 @@ test('adding a repairment increases total quantity and available quantity by one
 });
 
 test('adding a repairment for an existing unrecorded unit does not increase item quantities', async () => {
-  const item = await Item.create({ name: 'Controller', stored: true, location: { warehouse: 'W', section: 'S', pack: 'P' }, total_quantity: 3, available_quantity: 2 });
+  const item = await Item.create({ name: 'Controller', location: { warehouse: 'W', section: 'S', pack: 'P' }, total_quantity: 3, available_quantity: 2 });
   await Repairment.create({ item_id: item._id, status: 'repairing' });
   await Repairment.create({ item_id: item._id, status: 'repairing' });
 
@@ -125,7 +137,7 @@ test('adding a repairment for an existing unrecorded unit does not increase item
 });
 
 test('adding an already delivered repairment increases total quantity but keeps availability unchanged', async () => {
-  const item = await Item.create({ name: 'Controller', stored: true, location: { warehouse: 'W', section: 'S', pack: 'P' }, total_quantity: 3, available_quantity: 2 });
+  const item = await Item.create({ name: 'Controller', location: { warehouse: 'W', section: 'S', pack: 'P' }, total_quantity: 3, available_quantity: 2 });
   await Repairment.insertMany(Array.from({ length: 3 }, () => ({ item_id: item._id, status: 'repairing' })));
 
   const created = await request(app).post(`/api/repairments/item/${item._id}`).send({ status: 'delivered', delivered_to: 'Assembly' });
@@ -135,7 +147,7 @@ test('adding an already delivered repairment increases total quantity but keeps 
 });
 
 test('adding an already delivered repairment does not make an unavailable item negative', async () => {
-  const item = await Item.create({ name: 'Controller', stored: true, location: { warehouse: 'W', section: 'S', pack: 'P' }, total_quantity: 3, available_quantity: 0 });
+  const item = await Item.create({ name: 'Controller', location: { warehouse: 'W', section: 'S', pack: 'P' }, total_quantity: 3, available_quantity: 0 });
 
   const created = await request(app).post(`/api/repairments/item/${item._id}`).send({ status: 'delivered', delivered_to: 'Assembly' });
 
@@ -144,7 +156,7 @@ test('adding an already delivered repairment does not make an unavailable item n
 });
 
 test('editing a repairment serial number persists it and records the change', async () => {
-  const item = await Item.create({ name: 'Controller', stored: true, location: { warehouse: 'W' } });
+  const item = await Item.create({ name: 'Controller', location: { warehouse: 'W' } });
   const created = await request(app).post(`/api/repairments/item/${item._id}`).send({ status: 'repairing', serial_num: 'SN-OLD' });
 
   const updated = await request(app).patch(`/api/repairments/${created.body.data._id}`).send({ serial_num: 'SN-NEW' });
@@ -180,37 +192,45 @@ test('allows delivery from any repairment state and keeps the parent under repai
   });
   expect(second.status).toBe(200);
   expect((await Item.findById(response.body.data._id)).toObject()).toMatchObject({
-    stored: false, under_repairment: false, delivered_to: 'Assembly',
+    under_repairment: false, location: { warehouse: 'lab' },
   });
 });
 
 test('delivering a golden unit decreases availability without counting it as repairment', async () => {
-  const item = await Item.create({ name: 'Stored controller', stored: true, location: { warehouse: 'W' }, total_quantity: 2, available_quantity: 2 });
+  const item = await Item.create({ name: 'Stored controller', location: { warehouse: 'W' }, total_quantity: 2, available_quantity: 2 });
   const unit = await Repairment.create({ item_id: item._id, status: 'repairing', golden: true });
   const response = await request(app).patch(`/api/repairments/${unit._id}`).send({ status: 'delivered', delivered_to: 'Assembly' });
   expect(response.status).toBe(200);
-  expect((await Item.findById(item._id)).toObject()).toMatchObject({ total_quantity: 2, available_quantity: 1, stored: true });
+  expect((await Item.findById(item._id)).toObject()).toMatchObject({ total_quantity: 2, available_quantity: 1 });
 });
 
-test('delivering the last golden unit delivers the parent item', async () => {
-  const item = await Item.create({ name: 'Stored controller', stored: true, location: { warehouse: 'W' }, total_quantity: 1, available_quantity: 1 });
+test('delivering the last golden unit preserves the parent location', async () => {
+  const item = await Item.create({ name: 'Stored controller', location: { warehouse: 'W' }, total_quantity: 1, available_quantity: 1 });
   const unit = await Repairment.create({ item_id: item._id, status: 'repairing', golden: true });
   const response = await request(app).patch(`/api/repairments/${unit._id}`).send({ status: 'delivered', delivered_to: 'Assembly' });
   expect(response.status).toBe(200);
-  expect((await Item.findById(item._id)).toObject()).toMatchObject({ stored: false, available_quantity: 0, delivered_to: 'Assembly' });
+  const parent = await Item.findById(item._id);
+  expect(parent.toObject()).toMatchObject({ available_quantity: 0, location: { warehouse: 'W' } });
+  expect(parent.toObject()).not.toHaveProperty('stored');
+  expect(parent.toObject()).not.toHaveProperty('delivered_to');
+
+  const reopened = await request(app).patch(`/api/repairments/${unit._id}`).send({ status: 'repairing' });
+  expect(reopened.status).toBe(200);
+  expect(reopened.body.data.status).toBe('repairing');
+  expect((await Item.findById(item._id)).available_quantity).toBe(1);
 });
 
 test('delivering a golden unit does not clear an outstanding repair queue', async () => {
-  const item = await Item.create({ name: 'Mixed stock controller', stored: true, under_repairment: true, location: { warehouse: 'lab', section: null, pack: null }, total_quantity: 2, available_quantity: 2 });
+  const item = await Item.create({ name: 'Mixed stock controller', under_repairment: true, location: { warehouse: 'lab', section: null, pack: null }, total_quantity: 2, available_quantity: 2 });
   const golden = await Repairment.create({ item_id: item._id, status: 'repairing', golden: true });
   await Repairment.create({ item_id: item._id, status: 'repairing' });
   const response = await request(app).patch(`/api/repairments/${golden._id}`).send({ status: 'delivered', delivered_to: 'Assembly' });
   expect(response.status).toBe(200);
-  expect((await Item.findById(item._id)).toObject()).toMatchObject({ stored: true, under_repairment: true, available_quantity: 1 });
+  expect((await Item.findById(item._id)).toObject()).toMatchObject({ under_repairment: true, available_quantity: 1 });
 });
 
 test('repairment update notes are persisted', async () => {
-  const item = await Item.create({ name: 'Controller', stored: true, location: { warehouse: 'W', section: 'S', pack: 'P' } });
+  const item = await Item.create({ name: 'Controller', location: { warehouse: 'W', section: 'S', pack: 'P' } });
   const created = await request(app).post(`/api/repairments/item/${item._id}`).send({ status: 'repairing' });
   const updated = await request(app).patch(`/api/repairments/${created.body.data._id}`).send({ updates: [{ text: 'Replaced regulator' }] });
 
@@ -224,9 +244,32 @@ test('repairment update notes are persisted', async () => {
 });
 
 test('repairment soft delete is hidden and cannot be repeated', async () => {
-  const item = await Item.create({ name: 'Controller', stored: true, location: { warehouse: 'W', section: 'S', pack: 'P' } });
+  const item = await Item.create({ name: 'Controller', location: { warehouse: 'W', section: 'S', pack: 'P' } });
   const created = await request(app).post(`/api/repairments/item/${item._id}`).send({ status: 'repairing' });
   expect((await request(app).delete(`/api/repairments/${created.body.data._id}`)).status).toBe(200);
   expect((await request(app).get(`/api/repairments/item/${item._id}`)).body.data).toHaveLength(0);
   expect((await request(app).delete(`/api/repairments/${created.body.data._id}`)).status).toBe(409);
+});
+
+test('keeps external field tests active until explicitly cleared and exposes them in inventory', async () => {
+  const item = await Item.create({ name: 'Field test board', location: { warehouse: 'W' } });
+  const created = await request(app).post(`/api/repairments/item/${item._id}`).send({
+    status: 'repairing', external_field_test: true,
+  });
+  expect(created.status).toBe(201);
+  const id = created.body.data._id;
+
+  const updated = await request(app).patch(`/api/repairments/${id}`).send({
+    status: 'awaiting_spare_part', field_test_date: ['2026-09-07'],
+  });
+  expect(updated.body.data).toMatchObject({ external_field_test: true });
+  const inventory = () => request(app).get('/api/items');
+  expect((await inventory()).body.data.items[0].has_external_field_test).toBe(true);
+
+  const cleared = await request(app).patch(`/api/repairments/${id}`).send({ external_field_test: false });
+  expect(cleared.body.data).toMatchObject({ external_field_test: false });
+  expect((await inventory()).body.data.items[0].has_external_field_test).toBe(false);
+  expect(await History.exists({
+    repairment_id: id, fields: { $elemMatch: { field_name: 'external_field_test', from: true, to: false } },
+  })).toBeTruthy();
 });
