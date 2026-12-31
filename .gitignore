@@ -6,5 +6,7 @@ frontend/dist/
 coverage/
 uploads/*
 !uploads/.gitkeep
+assets/*
+!assets/.gitkeep
 .superpowers/
 tmp

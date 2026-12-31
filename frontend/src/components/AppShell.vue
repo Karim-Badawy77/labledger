@@ -16,6 +16,15 @@
                 <RouterLink class="nav-add" to="/items/new"
                     ><span>New item</span></RouterLink
                 >
+                <a
+                    v-if="sparePartsPdf"
+                    class="nav-add"
+                    :href="sparePartsPdf"
+                    target="_blank"
+                    rel="noopener"
+                >
+                    Spare parts stock
+                </a>
                 <button
                     type="button"
                     class="nav-add"
@@ -58,6 +67,13 @@
 import { ref } from "vue";
 import { apiRequest } from "@/lib/api";
 
+const [sparePartsPdf] = Object.values(
+    import.meta.glob("../../../assets/spare-parts.pdf", {
+        eager: true,
+        import: "default",
+        query: "?url",
+    }),
+);
 const brandLogo = "/assets/PCB Logo1.png";
 const theme = ref(document.documentElement.dataset.theme || "system");
 
